@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Live FX Monitor — Real-Time Free API Terminal</title>
+  <style>
+    :root {
+      --bg: #f8fafc;
+      --surface: #ffffff;
+      --border: #e2e8f0;
+      --text: #0f172a;
+      --muted: #64748b;
+      --up: #16a34a;
+      --down: #dc2626;
+      --accent: #0284c7;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #020617;
+        --surface: #0f172a;
+        --border: #1e293b;
+        --text: #f8fafc;
+        --muted: #94a3b8;
+        --up: #4ade80;
+        --down: #f87171;
+        --accent: #38bdf8;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .mono {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+    }
+    .wrap {
+      max-width: 1200px;
+      margin: 0 auto;
+      padding: 24px 16px 48px;
+    }
+    header {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding-bottom: 16px;
+      border-bottom: 1px solid var(--border);
+      margin-bottom: 20px;
+    }
+    h1 {
+      margin: 0;
+      font-size: 20px;
+      font-weight: 700;
+      letter-spacing: -0.02em;
+    }
+    .status-line {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      font-size: 13px;
+      color: var(--muted);
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 999px;
+      background: #d97706;
+      display: inline-block;
+    }
+    .dot.live { background: var(--up); }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr;
+      gap: 20px;
+    }
+    @media (min-width: 960px) {
+      .grid { grid-template-columns: 2fr 1fr; }
+    }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      overflow: hidden;
+    }
+    .card-head {
+      padding: 14px 18px;
+      border-bottom: 1px solid var(--border);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+    }
+    .card-head h2 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 600;
+    }
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+    }
+    th, td {
+      padding: 10px 14px;
+      border-bottom: 1px solid var(--border);
+      text-align: right;
+    }
+    th:first-child, td:first-child { text-align: left; }
+    th {
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--muted);
+    }
+    tr:last-child td { border-bottom: none; }
+    .up { color: var(--up); }
+    .down { color: var(--down); }
+    @keyframes flashUp {
+      0% { background: rgba(22, 163, 74, 0.22); }
+      100% { background: transparent; }
+    }
+    @keyframes flashDown {
+      0% { background: rgba(220, 38, 38, 0.22); }
+      100% { background: transparent; }
+    }
+    .flash-up { animation: flashUp 600ms ease-out; }
+    .flash-down { animation: flashDown 600ms ease-out; }
+    .converter {
+      padding: 18px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+    }
+    label {
+      display: block;
+      font-size: 12px;
+      color: var(--muted);
+      margin-bottom: 4px;
+    }
+    .row {
+      display: flex;
+      gap: 8px;
+    }
+    input, select, button {
+      font: inherit;
+      padding: 9px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+    }
+    input, .out-box { flex: 1; min-width: 0; }
+    .out-box {
+      padding: 9px 12px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      font-weight: 600;
+    }
+    button {
+      cursor: pointer;
+      font-weight: 600;
+      background: var(--surface);
+    }
+    button:hover { border-color: var(--accent); }
+    .sub-card { margin-top: 20px; }
+    .search-input { width: 220px; padding: 6px 10px; font-size: 12px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div>
+        <h1>Live FX Monitor</h1>
+      </div>
+      <div class="status-line">
+        <span><span id="wsDot" class="dot"></span> <span id="wsLabel">Connecting WebSocket…</span></span>
+        <span>·</span>
+        <span id="lastUpdate" class="mono">Waiting for ticks</span>
+      </div>
+    </header>
+
+    <div class="grid">
+      <section class="card">
+        <div class="card-head">
+          <h2>G10 Real-Time WebSocket Quotes (Kraken Public v2)</h2>
+          <span class="mono" style="font-size:12px;color:var(--muted)" id="tickCounter">0 ticks</span>
+        </div>
+        <div style="overflow-x:auto">
+          <table>
+            <thead>
+              <tr>
+                <th>Pair</th>
+                <th>Bid</th>
+                <th>Ask</th>
+                <th>Last</th>
+                <th>Spread (pips)</th>
+                <th>24h %</th>
+              </tr>
+            </thead>
+            <tbody id="g10Body"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <section class="card">
+        <div class="card-head">
+          <h2>Live FX Converter</h2>
+          <button type="button" id="swapBtn" style="padding:4px 10px;font-size:12px">Swap</button>
+        </div>
+        <div class="converter">
+          <div>
+            <label for="amountIn">Amount</label>
+            <div class="row">
+              <input id="amountIn" class="mono" type="number" value="10000" min="0" step="any" />
+              <select id="fromCcy" class="mono"></select>
+            </div>
+          </div>
+          <div>
+            <label for="toCcy">Converted Output</label>
+            <div class="row">
+              <div id="convertedOut" class="out-box mono">—</div>
+              <select id="toCcy" class="mono"></select>
+            </div>
+          </div>
+          <div class="mono" style="font-size:12px;color:var(--muted)" id="rateInfo">Loading rate…</div>
+        </div>
+      </section>
+    </div>
+
+    <section class="card sub-card">
+      <div class="card-head">
+        <h2>Global Fiat Cross Rates (Base: USD)</h2>
+        <input id="searchCcy" class="search-input" type="text" placeholder="Filter currency (SGD, JPY, MYR…)" />
+      </div>
+      <div style="overflow-x:auto;max-height:360px">
+        <table>
+          <thead>
+            <tr>
+              <th>Pair</th>
+              <th>Spot Rate</th>
+              <th>Inverse</th>
+            </tr>
+          </thead>
+          <tbody id="globalBody"></tbody>
+        </table>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    const PAIRS = [
+      'EUR/USD','GBP/USD','USD/JPY','USD/CHF','USD/CAD','AUD/USD',
+      'EUR/GBP','EUR/JPY','EUR/CHF','EUR/CAD','EUR/AUD','AUD/JPY'
+    ];
+    const quotes = {};
+    let globalRates = { USD: 1 };
+    let tickCount = 0;
+
+    function fmt(val, pair) {
+      if (!Number.isFinite(val)) return '—';
+      if (pair.endsWith('JPY')) return val.toFixed(3);
+      if (val >= 100) return val.toFixed(2);
+      if (val >= 10) return val.toFixed(4);
+      return val.toFixed(5);
+    }
+
+    function renderG10(changedPair, dir) {
+      const tbody = document.getElementById('g10Body');
+      tbody.innerHTML = PAIRS.map(pair => {
+        const q = quotes[pair];
+        if (!q) {
+          return '<tr><td><strong>' + pair + '</strong></td><td colspan="5" class="mono" style="color:var(--muted)">Waiting…</td></tr>';
+        }
+        const up = q.changePct >= 0;
+        const flash = pair === changedPair ? (dir === 'up' ? 'flash-up' : dir === 'down' ? 'flash-down' : '') : '';
+        return '<tr class="' + flash + '">' +
+          '<td><strong>' + pair + '</strong></td>' +
+          '<td class="mono">' + fmt(q.bid, pair) + '</td>' +
+          '<td class="mono">' + fmt(q.ask, pair) + '</td>' +
+          '<td class="mono"><strong>' + fmt(q.last, pair) + '</strong></td>' +
+          '<td class="mono">' + q.spread.toFixed(1) + '</td>' +
+          '<td class="mono ' + (up ? 'up' : 'down') + '">' + (up ? '+' : '') + q.changePct.toFixed(2) + '%</td>' +
+        '</tr>';
+      }).join('');
+    }
+
+    function resolveRate(from, to) {
+      if (from === to) return 1;
+      const direct = quotes[from + '/' + to];
+      if (direct) return direct.last;
+      const inv = quotes[to + '/' + from];
+      if (inv && inv.last) return 1 / inv.last;
+      if (globalRates[from] && globalRates[to]) return globalRates[to] / globalRates[from];
+      return 0;
+    }
+
+    function updateConverter() {
+      const amt = Number(document.getElementById('amountIn').value) || 0;
+      const from = document.getElementById('fromCcy').value || 'EUR';
+      const to = document.getElementById('toCcy').value || 'USD';
+      const rate = resolveRate(from, to);
+      document.getElementById('convertedOut').textContent = rate ? (amt * rate).toLocaleString(undefined, { maximumFractionDigits: 4 }) : '—';
+      document.getElementById('rateInfo').textContent = rate ? ('1 ' + from + ' = ' + fmt(rate, from + '/' + to) + ' ' + to) : 'Rate unavailable';
+    }
+
+    function renderGlobal() {
+      const filter = document.getElementById('searchCcy').value.trim().toUpperCase();
+      const rows = Object.entries(globalRates)
+        .filter(([code]) => code !== 'USD' && (!filter || code.includes(filter)))
+        .slice(0, 60);
+      document.getElementById('globalBody').innerHTML = rows.map(([code, rate]) => {
+        const pair = 'USD/' + code;
+        return '<tr><td><strong>' + pair + '</strong></td><td class="mono">' + fmt(rate, pair) + '</td><td class="mono">' + fmt(1 / rate, code + '/USD') + '</td></tr>';
+      }).join('');
+    }
+
+    async function loadGlobalRates() {
+      try {
+        const res = await fetch('https://open.er-api.com/v6/latest/USD');
+        const data = await res.json();
+        if (data && data.rates) {
+          globalRates = data.rates;
+        }
+      } catch {
+        const res = await fetch('https://api.frankfurter.dev/v1/latest?base=USD');
+        const data = await res.json();
+        globalRates = Object.assign({ USD: 1 }, data.rates || {});
+      }
+
+      const codes = Object.keys(globalRates).sort();
+      const fromSel = document.getElementById('fromCcy');
+      const toSel = document.getElementById('toCcy');
+      const prevFrom = fromSel.value || 'EUR';
+      const prevTo = toSel.value || 'USD';
+      const optionsHtml = codes.map(c => '<option value="' + c + '">' + c + '</option>').join('');
+      fromSel.innerHTML = optionsHtml;
+      toSel.innerHTML = optionsHtml;
+      fromSel.value = codes.includes(prevFrom) ? prevFrom : 'USD';
+      toSel.value = codes.includes(prevTo) ? prevTo : 'EUR';
+      renderGlobal();
+      updateConverter();
+    }
+
+    function connectWebSocket() {
+      const dot = document.getElementById('wsDot');
+      const label = document.getElementById('wsLabel');
+      const ws = new WebSocket('wss://ws.kraken.com/v2');
+
+      ws.onopen = () => {
+        dot.classList.add('live');
+        label.textContent = 'Streaming Live (Kraken WS v2)';
+        ws.send(JSON.stringify({
+          method: 'subscribe',
+          params: { channel: 'ticker', symbol: PAIRS }
+        }));
+      };
+
+      ws.onmessage = (ev) => {
+        try {
+          const msg = JSON.parse(ev.data);
+          if (msg.channel === 'ticker' && Array.isArray(msg.data)) {
+            let lastChanged = null;
+            let lastDir = '';
+            for (const item of msg.data) {
+              const pair = item.symbol;
+              if (!pair) continue;
+              const prev = quotes[pair];
+              const last = item.last ?? (prev ? prev.last : 0);
+              const bid = item.bid ?? (prev ? prev.bid : last);
+              const ask = item.ask ?? (prev ? prev.ask : last);
+              const mult = pair.endsWith('JPY') ? 100 : 10000;
+              const dir = prev ? (last > prev.last ? 'up' : last < prev.last ? 'down' : '') : '';
+              quotes[pair] = {
+                bid,
+                ask,
+                last,
+                spread: Math.max(0, (ask - bid) * mult),
+                changePct: item.change_pct ?? (prev ? prev.changePct : 0)
+              };
+              lastChanged = pair;
+              lastDir = dir;
+            }
+            tickCount += 1;
+            document.getElementById('tickCounter').textContent = tickCount + ' ticks';
+            document.getElementById('lastUpdate').textContent = new Date().toLocaleTimeString();
+            renderG10(lastChanged, lastDir);
+            updateConverter();
+          }
+        } catch {}
+      };
+
+      ws.onclose = () => {
+        dot.classList.remove('live');
+        label.textContent = 'Reconnecting…';
+        setTimeout(connectWebSocket, 2500);
+      };
+    }
+
+    document.getElementById('amountIn').addEventListener('input', updateConverter);
+    document.getElementById('fromCcy').addEventListener('change', updateConverter);
+    document.getElementById('toCcy').addEventListener('change', updateConverter);
+    document.getElementById('searchCcy').addEventListener('input', renderGlobal);
+    document.getElementById('swapBtn').addEventListener('click', () => {
+      const f = document.getElementById('fromCcy');
+      const t = document.getElementById('toCcy');
+      const tmp = f.value;
+      f.value = t.value;
+      t.value = tmp;
+      updateConverter();
+    });
+
+    renderG10(null, '');
+    loadGlobalRates();
+    setInterval(loadGlobalRates, 30000);
+    connectWebSocket();
+  </script>
+</body>
+</html>
